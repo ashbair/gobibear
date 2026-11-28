@@ -1,4 +1,5 @@
 import {createHmac, timingSafeEqual, randomUUID} from 'node:crypto';
+import {authenticateSession} from '../lib/auth.js';
 import {instructions,validateMessages} from '../lib/demo.js';
 export const maxDuration=60;
 const buckets=new Map();
@@ -11,12 +12,14 @@ export function cookieCount(cookie,key,day) {
   const expected=createHmac('sha256',key).update(`${date}.${count}`).digest('hex');
   return timingSafeEqual(Buffer.from(sig),Buffer.from(expected))?Number(count):0;
 }
-export function makeHandler({env=process.env,fetcher=fetch,now=Date.now}={}) {
+export function makeHandler({env=process.env,fetcher=fetch,now=Date.now,authenticate=authenticateSession}={}) {
   return async function POST(request) {
     if (request.method!=='POST') return json({error:'Use POST.'},405,{'Allow':'POST'});
     const origin=request.headers.get('origin');
     if (origin && origin!==new URL(request.url).origin) return json({error:'Please open the demo on this site.'},403);
     if (!request.headers.get('content-type')?.includes('application/json')) return json({error:'Send JSON.'},415);
+    const identity=await authenticate(request,env);
+    if(identity.status) return json({error:identity.error},identity.status);
     if (env.DEMO_ENABLED==='false') return json({error:'The demo is taking a break. Please try again later.'},503);
     if (!env.OPENAI_API_KEY) return json({error:'The demo is not configured yet. Please try again soon.'},503);
     let messages;
@@ -31,7 +34,7 @@ export function makeHandler({env=process.env,fetcher=fetch,now=Date.now}={}) {
     if(count>=12) return json({error:'You have reached today’s demo limit. Please come back tomorrow.'},429);
     // Best-effort instance-local throttling; not a distributed spend cap.
     const ip=request.headers.get('x-vercel-forwarded-for')?.split(',')[0]||'local';
-    const id=createHmac('sha256',key).update(ip).digest('hex');
+    const id=createHmac('sha256',key).update(`${identity.userId}:${ip}`).digest('hex');
     if(buckets.size>5000) for(const [k,v] of buckets) if(v.until<time) buckets.delete(k);
     const b=buckets.get(id);
     if(b && b.until>time && b.count>=6) return json({error:'Please wait a minute before sending more questions.'},429,{'Retry-After':'60'});

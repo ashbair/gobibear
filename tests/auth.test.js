@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {createClerkClient} from '@clerk/backend';
+import {authenticateSession,publishableKey} from '../lib/auth.js';
+import {makeConfigHandler} from '../api/auth-config.js';
+import {makeHandler} from '../api/chat.js';
+const env={NODE_ENV:'production',NEXT_CLERK_PUBLISHABLE_KEY:'pk_test_'+Buffer.from('demo.clerk.accounts.dev$').toString('base64'),CLERK_SECRET_KEY:'sk_test_not_real',OPENAI_API_KEY:'never-expose'};
+const request=(token)=>new Request('https://gobibear.xyz/api/chat',{method:'POST',headers:{origin:'https://gobibear.xyz','content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify({messages:[{role:'user',content:'Hi'}]})});
+const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+const factory=options=>{const client=createClerkClient({...options,jwtKey:publicKey.export({type:'spki',format:'pem'}),telemetry:{disabled:true}});return {authenticateRequest:async(...args)=>{const state=await client.authenticateRequest(...args);return state;}};};
+function token(overrides={}) {const t=Math.floor(Date.now()/1000);const header=Buffer.from(JSON.stringify({alg:'RS256',typ:'JWT',cat:'cl_B7d4PD111AAA',kid:'test-key'})).toString('base64url');const payload=Buffer.from(JSON.stringify({iss:'https://demo.clerk.accounts.dev',sub:'user_demo',sid:'sess_demo',azp:'https://gobibear.xyz',iat:t-10,nbf:t-10,exp:t+60,v:2,...overrides})).toString('base64url');const value=header+'.'+payload;return value+'.'+sign('RSA-SHA256',Buffer.from(value),privateKey).toString('base64url');}
+test('config exposes only publishable key, including existing variable alias',async()=>{assert.equal(publishableKey(env),env.NEXT_CLERK_PUBLISHABLE_KEY);const data=await makeConfigHandler(env)().json();assert.deepEqual(data,{publishableKey:env.NEXT_CLERK_PUBLISHABLE_KEY});assert.equal(JSON.stringify(data).includes('sk_test'),false);});
+test('config fails closed without secret',()=>assert.equal(makeConfigHandler({NEXT_CLERK_PUBLISHABLE_KEY:env.NEXT_CLERK_PUBLISHABLE_KEY})().status,503));
+test('anonymous endpoint cannot spend AI credits',async()=>{let calls=0;const r=await makeHandler({env,fetcher:()=>calls++})(request());assert.equal(r.status,401);assert.equal(calls,0);});
+test('verified real SDK session is accepted',async()=>{const result=await authenticateSession(request(token()),env,factory);assert.equal(result.userId,'user_demo');assert.equal(result.sessionId,'sess_demo');});
+test('expired session rejected by SDK',async()=>assert.equal((await authenticateSession(request(token({exp:1})),env,factory)).status,401));
+test('wrong authorized party rejected by SDK',async()=>assert.equal((await authenticateSession(request(token({azp:'https://evil.example'})),env,factory)).status,401));
+test('tampered signature rejected by SDK',async()=>{const parts=token().split('.');parts[2]=(parts[2][0]==='a'?'b':'a')+parts[2].slice(1);assert.equal((await authenticateSession(request(parts.join('.')),env,factory)).status,401);});
+test('API stops rejected identity before provider call',async()=>{let calls=0;const r=await makeHandler({env,authenticate:async()=>({status:401,error:'Sign in'}),fetcher:()=>calls++})(request('fake'));assert.equal(r.status,401);assert.equal(calls,0);});
