@@ -12,7 +12,7 @@ export function cookieCount(cookie,key,day) {
   const expected=createHmac('sha256',key).update(`${date}.${count}`).digest('hex');
   return timingSafeEqual(Buffer.from(sig),Buffer.from(expected))?Number(count):0;
 }
-export function makeHandler({env=process.env,fetcher=fetch,now=Date.now,authenticate=authenticateSession}={}) {
+export function makeHandler({env=process.env,fetcher=fetch,now=Date.now,authenticate=authenticateSession,prompt=instructions}={}) {
   return async function POST(request) {
     if (request.method!=='POST') return json({error:'Use POST.'},405,{'Allow':'POST'});
     const origin=request.headers.get('origin');
@@ -43,7 +43,7 @@ export function makeHandler({env=process.env,fetcher=fetch,now=Date.now,authenti
     const sig=createHmac('sha256',key).update(next).digest('hex');
     const headers={'Set-Cookie':`gobi_demo=${next}.${sig}; HttpOnly; Secure; SameSite=Strict; Path=/api; Max-Age=86400`};
     try {
-      const response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({model:env.OPENAI_MODEL||'gpt-5.4-mini',instructions,input:messages,max_output_tokens:900,reasoning:{effort:'low'},store:false}),signal:AbortSignal.timeout(45000)});
+      const response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({model:env.OPENAI_MODEL||'gpt-5.4-mini',instructions:prompt,input:messages,max_output_tokens:900,reasoning:{effort:'low'},store:false}),signal:AbortSignal.timeout(45000)});
       if(!response.ok) {console.error('demo_provider_error',{status:response.status,requestId:response.headers.get('x-request-id')});return json({error:response.status===429?'The AI service is busy or has reached its usage limit. Please try again later.':'The AI service could not respond. Please try again shortly.'},503,headers);}
       const result=await response.json();
       const answer=result.output?.filter(x=>x.type==='message').flatMap(x=>x.content||[]).filter(x=>x.type==='output_text'||x.type==='refusal').map(x=>x.text||x.refusal||'').join('\n').trim();

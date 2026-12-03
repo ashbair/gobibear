@@ -20,6 +20,9 @@
   "functions": {
     "api/chat.js": {
       "maxDuration": 60
+    },
+    "api/pilot.js": {
+      "maxDuration": 60
     }
   }
 }
