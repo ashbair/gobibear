@@ -17,7 +17,8 @@ export function loadClerk() {
     if(!/^[a-z0-9.-]+$/i.test(domain)||!domain.includes('.'))throw Error('Sign-in configuration is invalid.');
     await loadScript(`https://${domain}/npm/@clerk/ui@1/dist/ui.browser.js`);
     await loadScript(`https://${domain}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`,key);
-    await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor},signInFallbackRedirectUrl:'/demo.html',signUpFallbackRedirectUrl:'/demo.html',appearance:{variables:{colorPrimary:'#353e2d',colorBackground:'#fffdf7',colorText:'#353e2d',borderRadius:'14px',fontFamily:'Arial, Helvetica, sans-serif'}}});
+    const destination=location.pathname==='/pilot.html'?'/pilot.html':'/demo.html';
+    await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor},signInFallbackRedirectUrl:destination,signUpFallbackRedirectUrl:destination,appearance:{variables:{colorPrimary:'#353e2d',colorBackground:'#fffdf7',colorText:'#353e2d',borderRadius:'14px',fontFamily:'Arial, Helvetica, sans-serif'}}});
     return window.Clerk;
   })();
 }
