@@ -27,3 +27,8 @@ test('database authentication diagnostic explains signing-key failures without e
  const db=createDatabase(req('state'),{},async()=>Response.json({code:'PGRST301',message:'No suitable key; private diagnostic marker'},{status:401}));
  await assert.rejects(()=>db('pilot_workspaces'),error=>error.status===503&&/production Clerk domain/.test(error.message)&&/PGRST301/.test(error.message)&&!error.message.includes('private diagnostic marker'));
 });
+test('live source answers use live grounding and persist source provenance without sample facts',async()=>{
+ const f=fixture();let prompt;
+ const r=await f.handler({loadSources:async()=>[{provider:'tableau',source:'Approved fixture view',retrievedAt:'2026-12-02T00:00:00Z',data:'Revenue\n123'}],chatFactory:options=>{prompt=options.prompt;return async()=>Response.json({answer:'Fixture view reports 123.'});}})(req('chat',{message:'What does the approved view report?'}));
+ assert.equal(r.status,200);const body=await r.json();assert.equal(body.sourceMode,'live');assert.deepEqual(body.sourceKeys,['tableau']);assert.match(prompt,/LIVE READ-ONLY SOURCE CONTEXT/);assert.ok(!prompt.includes('DEMO RECORDS'));assert.ok(!prompt.includes('VERIFIED SAMPLE CALCULATIONS'));assert.equal(f.calls.find(c=>c.method==='PATCH').body.messages.at(-1).evidence.sourceMode,'live');
+});

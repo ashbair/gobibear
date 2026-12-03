@@ -22,6 +22,12 @@
       "maxDuration": 60
     },
     "api/pilot.js": {
+      "maxDuration": 120
+    },
+    "api/teams.js": {
+      "maxDuration": 120
+    },
+    "api/connections.js": {
       "maxDuration": 60
     }
   }
